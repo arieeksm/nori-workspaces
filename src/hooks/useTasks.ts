@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { createInitialDemoTasks, useIsDemoMode } from "../lib/demoData";
+import {
+  addCompletion,
+  EMPTY_STREAK_LOG,
+  localDateStamp,
+  readStreakLog,
+  recordTaskCompletion,
+  streakStorageKey,
+  type StreakLog,
+} from "../lib/streaks";
 import type { NewTask, Status, Subtask, Task, TaskPatch } from "../types";
 
 function messageFrom(err: unknown): string {
@@ -27,6 +36,8 @@ function normalizeTask(row: unknown): Task {
 
 export interface UseTasks {
   tasks: Task[];
+  /** Local completion history for streaks (see src/lib/streaks.ts). */
+  streakLog: StreakLog;
   loading: boolean;
   error: string | null;
   actionError: string | null;
@@ -38,9 +49,10 @@ export interface UseTasks {
   deleteTask: (id: string) => Promise<void>;
 }
 
-export function useTasks(): UseTasks {
+export function useTasks(userId?: string): UseTasks {
   const isDemo = useIsDemoMode();
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [streakLog, setStreakLog] = useState<StreakLog>(EMPTY_STREAK_LOG);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -74,6 +86,25 @@ export function useTasks(): UseTasks {
   useEffect(() => {
     void refetch();
   }, [refetch]);
+
+  // Load this user's streak history; demo mode keeps it in memory only, so the
+  // preview still resets on refresh and never pollutes a real account's log.
+  useEffect(() => {
+    if (isDemo || !userId) {
+      setStreakLog(EMPTY_STREAK_LOG);
+      return;
+    }
+    const ownerId = userId;
+    setStreakLog(readStreakLog(ownerId));
+
+    function onStorage(event: StorageEvent) {
+      if (event.key === streakStorageKey(ownerId)) {
+        setStreakLog(readStreakLog(ownerId));
+      }
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [isDemo, userId]);
 
   const addTask = useCallback(
     async (input: NewTask): Promise<boolean> => {
@@ -125,7 +156,24 @@ export function useTasks(): UseTasks {
       setActionError(null);
       setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
 
-      if (isDemo) return true;
+      // Recorded only after the update succeeds, so a failed save never
+      // creates a streak day. Covers both the list toggle and the detail
+      // panel, since both funnel through updateTask.
+      const becameDone = patch.status === "done" && previous.status !== "done";
+      const recordCompletion = () => {
+        if (!becameDone) return;
+        if (isDemo) {
+          setStreakLog((prev) => addCompletion(prev, id, localDateStamp()));
+          return;
+        }
+        const ownerId = userId ?? previous.user_id;
+        if (ownerId) setStreakLog(recordTaskCompletion(ownerId, id));
+      };
+
+      if (isDemo) {
+        recordCompletion();
+        return true;
+      }
 
       const { error: updateError } = await supabase.from("tasks").update(patch).eq("id", id);
 
@@ -137,9 +185,10 @@ export function useTasks(): UseTasks {
         setActionError(`Could not update task: ${messageFrom(updateError)}`);
         return false;
       }
+      recordCompletion();
       return true;
     },
-    [isDemo],
+    [isDemo, userId],
   );
 
   const updateStatus = useCallback(
@@ -175,6 +224,7 @@ export function useTasks(): UseTasks {
 
   return {
     tasks,
+    streakLog,
     loading,
     error,
     actionError,

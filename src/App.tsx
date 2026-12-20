@@ -27,6 +27,7 @@ export default function App() {
     return (
       <DemoContext.Provider value={false}>
         <AppShell
+          userId={session.user.id}
           email={session.user.email}
           username={profile?.username}
           fullName={profile?.full_name}

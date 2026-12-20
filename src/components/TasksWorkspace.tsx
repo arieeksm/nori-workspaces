@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ClipboardList, RefreshCw, Search, StickyNote, X } from "lucide-react";
+import { AlertTriangle, ClipboardList, Flame, RefreshCw, Search, StickyNote, X } from "lucide-react";
 import type { UseTasks } from "../hooks/useTasks";
 import type { UseSchedules } from "../hooks/useSchedules";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -8,6 +8,7 @@ import { TaskForm } from "./TaskForm";
 import { TaskList } from "./TaskList";
 import { TaskDetailPanel } from "./TaskDetailPanel";
 import { groupTasksByDueDate } from "../lib/dates";
+import { computeStreakStats } from "../lib/streaks";
 import { panelSpring } from "../lib/motion";
 import { errorBanner, focusRing } from "../ui";
 import type { CategoryFilter, Priority, Task } from "../types";
@@ -69,6 +70,7 @@ interface TasksWorkspaceProps {
 export function TasksWorkspace({ active, tasksData, schedulesData }: TasksWorkspaceProps) {
   const {
     tasks,
+    streakLog,
     loading,
     error,
     actionError,
@@ -117,6 +119,8 @@ export function TasksWorkspace({ active, tasksData, schedulesData }: TasksWorksp
   const overdueCount = tasks.filter(
     (task) => task.status !== "done" && task.due_date !== null && task.due_date < todayKey,
   ).length;
+  // Recomputed when the log changes or the local day rolls over (todayKey).
+  const streak = useMemo(() => computeStreakStats(streakLog, now), [streakLog, todayKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const highPriorityTasks = useMemo(
     () =>
       tasks
@@ -255,7 +259,7 @@ export function TasksWorkspace({ active, tasksData, schedulesData }: TasksWorksp
             </time>
           </div>
 
-          <div className="mt-3 grid gap-3 border-t border-neutral-100 pt-3 sm:grid-cols-2">
+          <div className="mt-3 grid gap-3 border-t border-neutral-100 pt-3 sm:grid-cols-3">
             <div className="min-w-0">
               <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">Routine</p>
               {activeRoutine ? (
@@ -289,6 +293,36 @@ export function TasksWorkspace({ active, tasksData, schedulesData }: TasksWorksp
                 </span>
                 <span className="font-semibold tabular-nums">{overdueCount}</span>
                 <span className="ml-1 text-neutral-500">overdue</span>
+              </p>
+            </div>
+
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">Completion streak</p>
+              <p
+                className="mt-1 flex items-center gap-1.5 text-sm text-ink"
+                title={
+                  streak.longestStreak > 0
+                    ? `Best streak: ${streak.longestStreak} ${streak.longestStreak === 1 ? "day" : "days"}`
+                    : "Complete a task to start your streak"
+                }
+              >
+                <Flame
+                  className={`h-4 w-4 shrink-0 ${streak.currentStreak > 0 ? "text-amber-600" : "text-neutral-300"}`}
+                  aria-hidden
+                />
+                <span className="font-semibold tabular-nums">{streak.currentStreak}</span>
+                <span className="text-neutral-500">day streak</span>
+              </p>
+              <p className="mt-0.5 text-xs tabular-nums text-neutral-500">
+                {streak.completedToday} completed today
+                {streak.longestStreak > 0 && (
+                  <>
+                    <span className="mx-1.5 text-neutral-300" aria-hidden>
+                      ·
+                    </span>
+                    best {streak.longestStreak} {streak.longestStreak === 1 ? "day" : "days"}
+                  </>
+                )}
               </p>
             </div>
           </div>
