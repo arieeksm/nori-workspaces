@@ -42,7 +42,8 @@ const VIEWS: { value: View; label: string; icon: LucideIcon }[] = [
 ];
 
 interface AppShellProps {
-  /** Profile name shown in the header, with email as a fallback. */
+  /** Auth user id, used to key per-user local data such as the streak log. */
+  userId?: string;
   email?: string;
   username?: string | null;
   fullName?: string | null;
@@ -76,7 +77,7 @@ function EditorialFooter() {
   );
 }
 
-export function AppShell({ email, username, fullName, onSignOut }: AppShellProps) {
+export function AppShell({ userId, email, username, fullName, onSignOut }: AppShellProps) {
   const [view, setView] = useState<View>("tasks");
   const [signingOut, setSigningOut] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -90,7 +91,7 @@ export function AppShell({ email, username, fullName, onSignOut }: AppShellProps
   const [importError, setImportError] = useState<string | null>(null);
   const [restoreSummary, setRestoreSummary] = useState<RestoreSummary | null>(null);
 
-  const tasksData = useTasks();
+  const tasksData = useTasks(userId);
   const schedulesData = useSchedules();
   const notesData = useNotes();
   const displayIdentity = username ? `@${username}` : fullName || email;
