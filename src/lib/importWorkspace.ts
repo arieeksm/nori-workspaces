@@ -131,6 +131,22 @@ export function parseWorkspaceBackupJson(rawText: string): ParsedWorkspaceBackup
   };
 }
 
+/**
+ * Keep only items whose signature is not already known, adding each accepted
+ * item's signature to the set as we go. Seeding the set with existing records
+ * therefore deduplicates against the database AND within the backup file
+ * itself: a duplicate later in the same file sees the first copy's signature
+ * and is skipped.
+ */
+function filterNewBySignature<T>(items: T[], signatures: Set<string>, signatureOf: (item: T) => string): T[] {
+  return items.filter((item) => {
+    const signature = signatureOf(item);
+    if (signatures.has(signature)) return false;
+    signatures.add(signature);
+    return true;
+  });
+}
+
 export async function restoreWorkspaceBackup(
   backup: ParsedWorkspaceBackup,
   existing: {
@@ -161,17 +177,20 @@ export async function restoreWorkspaceBackup(
     existing.notes.map((n) => `${n.title.trim().toLowerCase()}|${n.category}|${n.content.trim()}`),
   );
 
-  const tasksToInsert = backup.tasks.filter(
-    (t) => !taskSignatures.has(`${t.title.toLowerCase()}|${t.category}|${t.due_date ?? ""}`),
+  const tasksToInsert = filterNewBySignature(
+    backup.tasks,
+    taskSignatures,
+    (t) => `${t.title.toLowerCase()}|${t.category}|${t.due_date ?? ""}`,
   );
-  const schedulesToInsert = backup.schedules.filter(
-    (s) =>
-      !scheduleSignatures.has(
-        `${s.day_of_week}|${s.start_time.slice(0, 5)}|${s.end_time.slice(0, 5)}|${s.title.toLowerCase()}`,
-      ),
+  const schedulesToInsert = filterNewBySignature(
+    backup.schedules,
+    scheduleSignatures,
+    (s) => `${s.day_of_week}|${s.start_time.slice(0, 5)}|${s.end_time.slice(0, 5)}|${s.title.toLowerCase()}`,
   );
-  const notesToInsert = backup.notes.filter(
-    (n) => !noteSignatures.has(`${n.title.toLowerCase()}|${n.category}|${n.content.trim()}`),
+  const notesToInsert = filterNewBySignature(
+    backup.notes,
+    noteSignatures,
+    (n) => `${n.title.toLowerCase()}|${n.category}|${n.content.trim()}`,
   );
 
   if (tasksToInsert.length > 0) {
